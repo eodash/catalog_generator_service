@@ -147,3 +147,12 @@ To run with verbose output:
 ```bash
 pytest -v
 ```
+
+### Releasing a New Version
+
+This project uses [Release Please](https://github.com/googleapis/release-please) to fully automate versioning, changelog generation, and tagging:
+
+1. **Conventional Commits**: When creating pull requests and committing to `main`, use [Conventional Commits](https://www.conventionalcommits.org/) (e.g., `feat: ...` for a minor version bump, `fix: ...` for a patch version bump, `chore: ...`).
+2. **Release Pull Request**: On every push to `main`, the `release-please` workflow automatically manages a Release PR that tracks pending changes, updates `CHANGELOG.md`, and bumps `__version__` in `main.py`.
+3. **Publishing**: When ready to release, simply **merge the Release PR**.
+4. **Docker Image Build**: Merging the Release PR automatically creates the GitHub Release and git tag (e.g., `v0.1.13`), which triggers `.github/workflows/build-and-push.yaml` to build and push the Docker image to GitHub Container Registry (`ghcr.io`).

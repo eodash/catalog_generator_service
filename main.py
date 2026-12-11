@@ -11,7 +11,7 @@ from generator import CatalogGenerator, CatalogGenerationError
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-__version__ = "0.1.13"
+__version__ = "0.1.13"  # x-release-please-version
 
 app = FastAPI(title="Catalog Generator Service", version=__version__)
 
