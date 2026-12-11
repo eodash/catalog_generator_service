@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.1](https://github.com/eodash/catalog_generator_service/compare/catalog-generator-service-v0.2.0...catalog-generator-service-v0.2.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **ci:** pass tags as environment variable to fix multiline bash loop ([87f62f9](https://github.com/eodash/catalog_generator_service/commit/87f62f9482fd8fc41bcb250ca01bdd19255c1156))
+
+
+### Performance Improvements
+
+* optimize memory retention with repo closing, malloc_trim, and arena limits ([55284a9](https://github.com/eodash/catalog_generator_service/commit/55284a9131168e1676855c1dfd135ceb16a5c149))
+
 ## [0.2.0](https://github.com/eodash/catalog_generator_service/compare/catalog-generator-service-v0.1.13...catalog-generator-service-v0.2.0) (2026-12-11)
 
 
