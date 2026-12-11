@@ -21,6 +21,7 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
     steps:
       - uses: googleapis/release-please-action@v4
         id: release
@@ -59,6 +60,8 @@ jobs:
           flavor: |
             latest=auto
           tags: |
+            type=raw,value=v${{ needs.release-please.outputs.version }}
+            type=raw,value=${{ needs.release-please.outputs.version }}
             type=raw,value=${{ needs.release-please.outputs.tag_name }}
             type=raw,value=latest
 

@@ -4,6 +4,7 @@
     ".": {
       "release-type": "python",
       "package-name": "catalog-generator-service",
+      "include-component-in-tag": false,
       "extra-files": [
         "main.py"
       ]
