@@ -57,11 +57,31 @@ async def startup_event():
         logger.info(f"REPO_SECRETS_JSON is configured (length: {len(repo_secrets)})")
 
 
+def get_memory_info() -> dict:
+    """Reads current process RSS and virtual memory from /proc/self/status on Linux."""
+    try:
+        with open("/proc/self/status") as f:
+            lines = f.readlines()
+        res = {}
+        for line in lines:
+            if line.startswith("VmRSS:"):
+                res["rss_mb"] = round(int(line.split()[1]) / 1024, 2)
+            elif line.startswith("VmSize:"):
+                res["vms_mb"] = round(int(line.split()[1]) / 1024, 2)
+        return res
+    except Exception:
+        return {}
+
+
 @app.get("/health")
 @app.get("/healthz")
 async def health_check():
-    """Health check endpoint that always responds immediately."""
-    return {"status": "ok", "version": __version__}
+    """Health check endpoint that always responds immediately and reports memory statistics."""
+    return {
+        "status": "ok",
+        "version": __version__,
+        "memory": get_memory_info(),
+    }
 
 
 @app.get("/{owner}/{repo}/pull/{number}/{path:path}")

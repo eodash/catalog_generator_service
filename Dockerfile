@@ -1,5 +1,8 @@
 FROM python:3.12-slim
 
+# Prevent glibc memory arena bloat in multi-threaded containers
+ENV MALLOC_ARENA_MAX=2
+
 # Install git
 RUN apt-get update && apt-get install -y git && rm -rf /var/lib/apt/lists/*
 

@@ -20,6 +20,14 @@ class GitHubClient:
             headers["Authorization"] = f"Bearer {self.token.strip()}"
         return headers
 
+    def _prune_expired_cache(self, now: float):
+        expired_info = [k for k, (t, _) in self._pr_info_cache.items() if now - t >= self.cache_ttl]
+        for k in expired_info:
+            self._pr_info_cache.pop(k, None)
+        expired_files = [k for k, (t, _) in self._pr_files_cache.items() if now - t >= self.cache_ttl]
+        for k in expired_files:
+            self._pr_files_cache.pop(k, None)
+
     def invalidate_cache(self, owner: str, repo: str, pull_number: int):
         key = (owner, repo, pull_number)
         with self._cache_lock:
@@ -30,12 +38,12 @@ class GitHubClient:
         key = (owner, repo, pull_number)
         now = time.time()
 
-        if not force_refresh:
-            with self._cache_lock:
-                if key in self._pr_info_cache:
-                    cached_time, cached_val = self._pr_info_cache[key]
-                    if now - cached_time < self.cache_ttl:
-                        return cached_val
+        with self._cache_lock:
+            self._prune_expired_cache(now)
+            if not force_refresh and key in self._pr_info_cache:
+                cached_time, cached_val = self._pr_info_cache[key]
+                if now - cached_time < self.cache_ttl:
+                    return cached_val
 
         url = f"{self.base_url}/repos/{owner}/{repo}/pulls/{pull_number}"
         try:
@@ -63,12 +71,12 @@ class GitHubClient:
         key = (owner, repo, pull_number)
         now = time.time()
 
-        if not force_refresh:
-            with self._cache_lock:
-                if key in self._pr_files_cache:
-                    cached_time, cached_val = self._pr_files_cache[key]
-                    if now - cached_time < self.cache_ttl:
-                        return cached_val
+        with self._cache_lock:
+            self._prune_expired_cache(now)
+            if not force_refresh and key in self._pr_files_cache:
+                cached_time, cached_val = self._pr_files_cache[key]
+                if now - cached_time < self.cache_ttl:
+                    return cached_val
 
         url = f"{self.base_url}/repos/{owner}/{repo}/pulls/{pull_number}/files"
         headers = self._get_headers()

@@ -409,6 +409,9 @@ def test_subprocess_timeout_handling(tmp_path, monkeypatch):
         def checkout(self, *args, **kwargs):
             pass
 
+        def close(self):
+            pass
+
         @classmethod
         def clone_from(cls, *args, **kwargs):
             return cls()
@@ -499,6 +502,22 @@ def test_single_flight_coordination():
         assert "repo_pr1" not in in_flight
 
     asyncio.run(runner())
+
+def test_memory_release_and_cleanup():
+    from generator import release_process_memory
+    from github import GitHubClient
+    import time
+
+    # 1. release_process_memory runs cleanly
+    release_process_memory()
+
+    # 2. GitHubClient cache pruning
+    client = GitHubClient(token="mock", cache_ttl=0.01)
+    client._pr_info_cache[("owner", "repo", 1)] = (time.time() - 1.0, {"data": 123})
+    client._pr_files_cache[("owner", "repo", 1)] = (time.time() - 1.0, ["file1"])
+    client._prune_expired_cache(time.time())
+    assert ("owner", "repo", 1) not in client._pr_info_cache
+    assert ("owner", "repo", 1) not in client._pr_files_cache
 
 def pytest_raises(exception_cls):
     class ContextManager:

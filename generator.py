@@ -26,6 +26,19 @@ def _clean_name(name: Any) -> Optional[str]:
     return cleaned
 
 
+def release_process_memory():
+    """Forces Python garbage collection and returns free heap memory to the OS via malloc_trim."""
+    import gc
+    gc.collect()
+    try:
+        import ctypes
+        libc = ctypes.CDLL("libc.so.6")
+        if hasattr(libc, "malloc_trim"):
+            libc.malloc_trim(0)
+    except Exception:
+        pass
+
+
 class CatalogGenerationError(Exception):
     def __init__(self, message: str, stderr: str = "", is_timeout: bool = False):
         super().__init__(message)
@@ -167,6 +180,7 @@ class CatalogGenerator:
         Attempts to find newly added collection names in modified catalog files using git diff against parent/main.
         """
         added = set()
+        repo_obj = None
         try:
             repo_obj = Repo(workspace_path)
             diff_refs = ["HEAD~1", "origin/main", "origin/HEAD"]
@@ -207,6 +221,12 @@ class CatalogGenerator:
                     logger.debug(f"Could not diff catalog {f} against {target_ref}: {file_err}")
         except Exception as e:
             logger.debug(f"Git diff for catalog_files failed: {e}")
+        finally:
+            if repo_obj:
+                try:
+                    repo_obj.close()
+                except Exception:
+                    pass
         return added
 
     def get_workspace_path(self, owner: str, repo: str, pull_number: int) -> str:
@@ -277,6 +297,7 @@ class CatalogGenerator:
                 if os.path.exists(sha_file):
                     os.remove(sha_file)
 
+            repo_obj = None
             try:
                 if not os.path.exists(workspace_path):
                     logger.info(f"Cloning {clone_url} to {workspace_path}...")
@@ -296,6 +317,10 @@ class CatalogGenerator:
                 logger.info(f"Checking out {sha}...")
                 # Use force=True to ensure we overwrite any remaining local changes
                 repo_obj.git.checkout(sha, force=True)
+
+                # Close git repo object immediately after git operations to free mmap packfiles
+                repo_obj.close()
+                repo_obj = None
 
                 # Process modified files for injection and command arguments
                 modified_names, names_to_add = self.resolve_modified_names(workspace_path, pr_files)
@@ -417,6 +442,13 @@ class CatalogGenerator:
                 except Exception as write_err:
                     logger.warning(f"Failed to write .failed_sha: {write_err}")
                 raise
+            finally:
+                if repo_obj:
+                    try:
+                        repo_obj.close()
+                    except Exception:
+                        pass
+                release_process_memory()
 
     def _sanitize_indicators_config(self, workspace_path: str):
         """
