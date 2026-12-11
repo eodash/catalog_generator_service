@@ -42,12 +42,14 @@ This project uses `pip-tools` for deterministic dependency management.
 
 ### Prerequisites
 - Docker
-- Python 3.11+ (for local development)
+- Python 3.12+ (for local development)
 
 ### Configuration
 The service can be configured using environment variables:
 - `GITHUB_TOKEN`: (Optional) GitHub Personal Access Token for higher rate limits.
 - `CATALOG_CACHE_DIR`: Directory where repositories and generated catalogs are cached (default: `/tmp/catalog_cache`).
+- `CATALOG_GENERATION_TIMEOUT`: (Optional) Maximum time in seconds allowed for a catalog generation subprocess before timing out (default: `600`).
+- `CATALOG_FAILURE_TTL`: (Optional) Duration in seconds to cache a failed build state for a commit SHA to avoid repeated retry storms (default: `60`).
 - `REPO_SECRETS_JSON`: (Optional) A JSON string mapping repository names to specific secrets. This is useful when different repositories require different secrets for the same key, or when various APIs are used (e.g., Sentinel Hub, Mapbox, AWS).
   ```json
   {
@@ -63,6 +65,11 @@ The service can be configured using environment variables:
   }
   ```
 - **Global Secrets**: Any other environment variables set on the service will act as defaults for all repositories.
+
+### Health Check
+
+The service provides instant health check endpoints that respond immediately even while background catalog generation builds are running:
+- `GET /health` or `GET /healthz` -> `{"status": "ok", "version": "0.1.13"}`
 
 ### Running with Docker
 ```bash
@@ -80,7 +87,7 @@ docker run -p 8000:8000 \
 For easier development and testing, you can run the service directly without Docker.
 
 #### Prerequisites
-- **Python 3.11+**
+- **Python 3.12+**
 - **Git**: Required for cloning repositories from GitHub.
 
 #### 1. Set up a Virtual Environment
@@ -123,14 +130,20 @@ This will bypass the internal cache and force the service to re-run `eodash_cata
 
 The project uses `pytest` for unit testing. The test files are located in the `tests/` directory.
 
-To run the tests, ensure you have your virtual environment activated and the dependencies installed, then run:
+To run the test suite:
 
 ```bash
 pytest
 ```
 
-If you encounter an issue where `pytest` is not found, you can run it as a Python module:
+Or via python module:
 
 ```bash
 python3 -m pytest
+```
+
+To run with verbose output:
+
+```bash
+pytest -v
 ```

@@ -2,7 +2,7 @@
 
 ## Tech Stack
 - **Framework:** FastAPI
-- **Language:** Python 3.11+
+- **Language:** Python 3.12+
 - **Core Library:** `eodash_catalog`
 - **Deployment:** Docker
 

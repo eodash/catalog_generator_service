@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 import os
+import asyncio
 import logging
 from github import GitHubClient
 from generator import CatalogGenerator, CatalogGenerationError
@@ -10,7 +11,7 @@ from generator import CatalogGenerator, CatalogGenerationError
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-__version__ = "0.1.9"
+__version__ = "0.1.13"
 
 app = FastAPI(title="Catalog Generator Service", version=__version__)
 
@@ -28,6 +29,10 @@ CACHE_DIR = os.getenv("CATALOG_CACHE_DIR", "/tmp/catalog_cache")
 
 github_client = GitHubClient(token=GITHUB_TOKEN)
 generator = CatalogGenerator(cache_dir=CACHE_DIR)
+
+# Single-flight build coordination to avoid redundant builds and AnyIO thread exhaustion
+_in_flight_builds: dict[tuple, asyncio.Task] = {}
+_in_flight_lock = asyncio.Lock()
 
 
 @app.on_event("startup")
@@ -52,8 +57,15 @@ async def startup_event():
         logger.info(f"REPO_SECRETS_JSON is configured (length: {len(repo_secrets)})")
 
 
+@app.get("/health")
+@app.get("/healthz")
+async def health_check():
+    """Health check endpoint that always responds immediately."""
+    return {"status": "ok", "version": __version__}
+
+
 @app.get("/{owner}/{repo}/pull/{number}/{path:path}")
-def get_catalog_file(
+async def get_catalog_file(
     owner: str,
     repo: str,
     number: int,
@@ -67,7 +79,6 @@ def get_catalog_file(
     """
     # Determine the service base URL for this PR to ensure STAC links are correct
     base_url = str(request.base_url)
-    # Ensure base_url ends with / if it doesn't, but base_url from request usually has it
     if not base_url.endswith("/"):
         base_url += "/"
     service_pr_url = f"{base_url}{owner}/{repo}/pull/{number}/"
@@ -77,31 +88,55 @@ def get_catalog_file(
     )
 
     try:
-        # 1. Fetch PR information from GitHub
-        pr_info = github_client.get_pr_info(owner, repo, number)
+        # 1. Fetch PR information from GitHub (cached with TTL)
+        pr_info = await asyncio.to_thread(
+            github_client.get_pr_info, owner, repo, number, force_refresh=refresh
+        )
         head_info = github_client.get_head_info(pr_info)
         sha = head_info["sha"]
         clone_url = head_info["clone_url"]
 
-        # Fetch modified files in the PR
-        pr_files = github_client.get_pr_files(owner, repo, number)
+        # Fetch modified files in the PR (cached with TTL)
+        pr_files = await asyncio.to_thread(
+            github_client.get_pr_files, owner, repo, number, force_refresh=refresh
+        )
 
         logger.info(f"PR #{number} changed {len(pr_files)} files: {pr_files}")
 
-        # 2. Generate or retrieve the catalog from cache
-        build_dir = generator.generate(
-            clone_url=clone_url,
-            owner=owner,
-            repo=repo,
-            sha=sha,
-            pull_number=number,
-            service_base_url=service_pr_url,
-            pr_files=pr_files,
-            force_refresh=refresh,
-        )
+        # 2. Single-flight generation: reuse in-progress generation for the same PR
+        build_key = (owner, repo, number)
+        async with _in_flight_lock:
+            if build_key in _in_flight_builds and not refresh:
+                task = _in_flight_builds[build_key]
+            else:
+                task = asyncio.create_task(
+                    asyncio.to_thread(
+                        generator.generate,
+                        clone_url=clone_url,
+                        owner=owner,
+                        repo=repo,
+                        sha=sha,
+                        pull_number=number,
+                        service_base_url=service_pr_url,
+                        pr_files=pr_files,
+                        force_refresh=refresh,
+                    )
+                )
+                _in_flight_builds[build_key] = task
+
+                def _cleanup(completed_task, k=build_key):
+                    async def _remove():
+                        async with _in_flight_lock:
+                            if _in_flight_builds.get(k) is completed_task:
+                                _in_flight_builds.pop(k, None)
+                    asyncio.create_task(_remove())
+
+                task.add_done_callback(_cleanup)
+
+        # Await completion of generation task
+        build_dir = await asyncio.shield(task)
 
         # eodash_catalog often outputs into a subdirectory named after the catalog ID.
-        # If build_dir contains exactly one subdirectory and no other files, we should use that subdirectory.
         if os.path.exists(build_dir):
             items = os.listdir(build_dir)
             if len(items) == 1:
@@ -110,9 +145,6 @@ def get_catalog_file(
                     build_dir = single_item_path
 
         # 3. Serve the requested file
-        # If path is empty, default to catalog.json?
-        # Actually path is required by the route.
-
         file_path = os.path.join(build_dir, path)
 
         # Special case: if catalog.json is requested but not found,
@@ -140,30 +172,33 @@ def get_catalog_file(
         return FileResponse(file_path)
 
     except CatalogGenerationError as e:
-        logger.error("Catalog generation subprocess failed due to configuration or creation errors.")
+        status_code = 504 if e.is_timeout else 422
+        logger.error(f"Catalog generation subprocess failed: {e}")
         # Parse the stderr to make it more readable in the JSON response
         stderr_lines = [line for line in e.stderr.strip().split("\n") if line]
         error_summary = (
             stderr_lines[-1]
             if stderr_lines
-            else "Unknown error occurred during catalog generation."
+            else str(e)
         )
 
         raise HTTPException(
-            status_code=422,
+            status_code=status_code,
             detail={
-                "message": "Catalog configuration or generation error.",
+                "message": "Catalog generation timed out." if e.is_timeout else "Catalog configuration or generation error.",
                 "error_summary": error_summary,
                 "traceback": stderr_lines,
             },
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception("Error processing request")
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.get("/")
-def read_root():
+async def read_root():
     return {
         "message": "Catalog Generator Service is running.",
         "usage": "/{owner}/{repo}/pull/{number}/catalog.json",

@@ -36,6 +36,6 @@ Example:
 - **Concurrency:** Multiple requests for the same PR should share the same build if possible.
 
 ## Dockerization
-- Base image: `python:3.11-slim`
+- Base image: `python:3.12-slim`
 - Install `git` and necessary dependencies.
 - Expose port 8000.
