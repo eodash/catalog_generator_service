@@ -57,7 +57,10 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           flavor: |
-            latest=false
+            latest=auto
+          tags: |
+            type=raw,value=${{ needs.release-please.outputs.tag_name }}
+            type=raw,value=latest
 
       - name: Build Docker image
         id: build
@@ -72,6 +75,7 @@ jobs:
 
       - name: push
         run: |
-          # NOTE: "tags" is not tags, it's the full docker image path
-          IMG="${{ steps.meta.outputs.tags }}"
-          docker push "${IMG}"
+          for tag in ${{ steps.meta.outputs.tags }}; do
+            echo "Pushing $tag..."
+            docker push "$tag"
+          done
